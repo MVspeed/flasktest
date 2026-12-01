@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Classroom Scheduler</title>
+</head>
+<body>
+  <h1>Classroom Scheduler</h1>
+  <p>Very basic prototype. No design or styling.</p>
+
+  <h2>Add a lesson (admin)</h2>
+  <form id="addForm">
+    <p>Room: <input id="room" required></input></p>
+    <p>Teacher: <input id="teacher" required></input></p>
+    <p>Course: <input id="course" required></input></p>
+    <p>Section: <input id="section" required></input></p>
+    <p>Day:
+      <select id="day" required>
+        <option>Monday</option><option>Tuesday</option>
+        <option>Wednesday</option><option>Thursday</option>
+        <option>Friday</option><option>Saturday</option><option>Sunday</option>
+      </select>
+    </p>
+    <p>Start: <input id="start" type="time" value="09:00" required></p>
+    <p>End: <input id="end" type="time" value="10:00" required></p>
+    <button type="submit">Add lesson</button>
+  </form>
+  <p id="addMessage"></p>
+
+  <hr>
+
+  <h2>Student timetable</h2>
+  <p>
+    Section:
+    <select id="studentSection"></select>
+    <button id="loadTimetable" type="button">Show timetable</button>
+  </p>
+  <div id="timetable">Select a section and click "Show timetable".</div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    async function getJson(url) {
+      const response = await fetch(url);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Request failed");
+      return data;
+    }
+
+    function fillSelect(id, items, labelFn) {
+      const select = $(id);
+      select.innerHTML = "";
+      items.forEach(item => {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = labelFn(item);
+        select.appendChild(option);
+      });
+    }
+
+    async function loadOptions() {
+      try {
+        const [rooms, teachers, courses, sections] = await Promise.all([
+          getJson("/rooms"), getJson("/teachers"),
+          getJson("/courses"), getJson("/sections")
+        ]);
+        fillSelect("room", rooms, x => `${x.name} (capacity: ${x.capacity})`);
+        fillSelect("teacher", teachers, x => x.name);
+        fillSelect("course", courses, x => x.name);
+        fillSelect("section", sections, x => `${x.name} (${x.student_count} students)`);
+        fillSelect("studentSection", sections, x => x.name);
+      } catch (error) {
+        $("addMessage").textContent = "Could not load data: " + error.message;
+      }
+    }
+
+    $("addForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const payload = {
+        room_id: Number($("room").value),
+        teacher_id: Number($("teacher").value),
+        course_id: Number($("course").value),
+        section_id: Number($("section").value),
+        day: $("day").value,
+        start_time: $("start").value,
+        end_time: $("end").value
+      };
+      try {
+        const response = await fetch("/add_schedule", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not add lesson");
+        $("addMessage").textContent = "Lesson added. ID: " + data.schedule_id;
+      } catch (error) {
+        $("addMessage").textContent = "Error: " + error.message;
+      }
+    });
+
+    $("loadTimetable").addEventListener("click", async () => {
+      const sectionId = $("studentSection").value;
+      if (!sectionId) return;
+      try {
+        const rows = await getJson(`/schedules/section/${sectionId}`);
+        if (!rows.length) {
+          $("timetable").textContent = "No lessons for this section.";
+          return;
+        }
+        const table = document.createElement("table");
+        table.border = "1";
+        const header = table.insertRow();
+        ["Day", "Start", "End", "Room ID", "Teacher ID", "Course ID"].forEach(label => {
+          const cell = document.createElement("th");
+          cell.textContent = label;
+          header.appendChild(cell);
+        });
+        rows.forEach(row => {
+          const tr = table.insertRow();
+          [row.day, row.start_time, row.end_time, row.room_id, row.teacher_id, row.course_id]
+            .forEach(value => {
+              const cell = tr.insertCell();
+              cell.textContent = value;
+            });
+        });
+        $("timetable").replaceChildren(table);
+      } catch (error) {
+        $("timetable").textContent = "Error: " + error.message;
+      }
+    });
+
+    loadOptions();
+  </script>
+</body>
+</html>
